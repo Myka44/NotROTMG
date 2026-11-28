@@ -10,17 +10,19 @@ public final class MagicProjectileBuilder implements ProjectileBuilder {
     private static final double ELEMENTAL_DAMAGE_MULTIPLIER = 1.25;
 
     private final String element;
+    private final ProjectileDefinitionFactory definitions;
     private Position position;
     private Vector2 trajectory;
     private String ownerId;
     private ProjectileSide side;
     private ProjectileSpec spec;
 
-    public MagicProjectileBuilder(String element) {
+    public MagicProjectileBuilder(String element, ProjectileDefinitionFactory definitions) {
         if (element == null || element.isBlank()) {
             throw new IllegalArgumentException("A magic projectile requires an element");
         }
         this.element = element;
+        this.definitions = Objects.requireNonNull(definitions);
     }
 
     @Override
@@ -51,13 +53,15 @@ public final class MagicProjectileBuilder implements ProjectileBuilder {
                 UUID.randomUUID().toString(),
                 ownerId,
                 side,
-                stats.spriteId(),
+                definitions.get(
+                        stats.spriteId(),
+                        stats.speed(),
+                        stats.length(),
+                        stats.damage() * ELEMENTAL_DAMAGE_MULTIPLIER,
+                        stats.lifetimeSeconds()
+                ),
                 position,
-                trajectory,
-                stats.speed(),
-                stats.length(),
-                stats.damage() * ELEMENTAL_DAMAGE_MULTIPLIER,
-                stats.lifetimeSeconds()
+                trajectory
         );
     }
 }

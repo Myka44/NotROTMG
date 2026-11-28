@@ -6,15 +6,17 @@ import com.notrotmg.domain.Position;
 import com.notrotmg.domain.projectile.AttackStrategy;
 import com.notrotmg.domain.projectile.KineticProjectileBuilder;
 import com.notrotmg.domain.projectile.ProjectileBuilder;
+import com.notrotmg.domain.projectile.ProjectileDefinitionFactory;
 import com.notrotmg.domain.projectile.ProjectileSpec;
 import com.notrotmg.domain.projectile.SingleShotStrategy;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.function.Supplier;
 
 public final class RegularEnemy extends Enemy implements IPrototype<RegularEnemy> {
-    private static final double SIZE = 28;
+    static final double SIZE = 28;
     private static final EntityStats STATS = EntityStats.builder()
             .maxHealth(60)
             .maxMana(0)
@@ -26,14 +28,16 @@ public final class RegularEnemy extends Enemy implements IPrototype<RegularEnemy
     private static final ProjectileSpec PROJECTILE =
             new ProjectileSpec("slime-projectile", 8, 260, 10, 1.6);
     private static final AttackStrategy ATTACK_STRATEGY = new SingleShotStrategy();
-    private static final Supplier<ProjectileBuilder> PROJECTILE_BUILDER =
-            () -> new KineticProjectileBuilder(4);
     private static final double STOP_DISTANCE = 110;
     private static final double ATTACK_RANGE = 240;
     private static final double ATTACK_COOLDOWN_SECONDS = 1.2;
         private final List<RegularEnemyAccessory> accessories;
 
     public RegularEnemy(String id, Position position) {
+        this(id, position, new ProjectileDefinitionFactory());
+    }
+
+    public RegularEnemy(String id, Position position, ProjectileDefinitionFactory definitions) {
         super(
                 id,
                 "Slime",
@@ -43,11 +47,12 @@ public final class RegularEnemy extends Enemy implements IPrototype<RegularEnemy
                 STATS,
                 PROJECTILE,
                 ATTACK_STRATEGY,
-                PROJECTILE_BUILDER,
+                () -> new KineticProjectileBuilder(4, definitions),
                 STOP_DISTANCE,
                 ATTACK_RANGE,
                 ATTACK_COOLDOWN_SECONDS
         );
+        Objects.requireNonNull(definitions);
         this.accessories = List.of();
     }
 

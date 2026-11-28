@@ -33,7 +33,7 @@ public final class GameServer implements AutoCloseable {
     private final int port;
     private final JacksonJsonCodec jsonCodec;
     private final AuthoritativeGameWorld world;
-    private final GameCommandHandler commandHandler;
+    private final RateLimitingCommandProxy commandHandler;
     private final ClientRegistry clients;
     private final GameLoop gameLoop;
     private volatile GameSnapshot lastPublishedSnapshot;
@@ -65,7 +65,7 @@ public final class GameServer implements AutoCloseable {
         this.port = port;
         this.jsonCodec = Objects.requireNonNull(jsonCodec);
         this.world = Objects.requireNonNull(world);
-        this.commandHandler = createCommandHandler(this.world);
+        this.commandHandler = new RateLimitingCommandProxy(createCommandHandler(this.world));
         this.clients = Objects.requireNonNull(clients);
         this.gameLoop = Objects.requireNonNull(gameLoop);
         this.lastPublishedSnapshot = world.snapshot();
@@ -182,6 +182,7 @@ public final class GameServer implements AutoCloseable {
 
     private void removeClient(WsContext connection) {
         clients.unregister(connection).ifPresent(playerId -> {
+            commandHandler.forgetPlayer(playerId);
             world.removePlayer(playerId);
             publishCurrentSnapshot(true);
             System.out.println(
