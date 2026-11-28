@@ -28,6 +28,7 @@ import com.notrotmg.domain.item.EquipmentSlot;
 import com.notrotmg.domain.item.WarriorItemFactory;
 import com.notrotmg.domain.item.WizardItemFactory;
 import com.notrotmg.domain.projectile.Projectile;
+import com.notrotmg.domain.projectile.ProjectileDefinitionFactory;
 import com.notrotmg.domain.projectile.ProjectileSide;
 import com.notrotmg.protocol.clienttoserver.AttackInput;
 import com.notrotmg.protocol.clienttoserver.PlayerInput;
@@ -58,6 +59,7 @@ public final class AuthoritativeGameWorld {
     private final List<CombatEvent> combatEvents = new ArrayList<>();
     private final SnapshotMapper snapshotMapper;
     private final CommandInvoker commandInvoker = new CommandInvoker();
+    private final ProjectileDefinitionFactory projectileDefinitions = new ProjectileDefinitionFactory();
     private final EnemySpawner enemySpawner = new EnemySpawner();
     private final GameLogger logger = GameLogger.getInstance();
     private long nextDebugSpawnId = 1;
@@ -70,11 +72,11 @@ public final class AuthoritativeGameWorld {
         this.snapshotMapper = Objects.requireNonNull(snapshotMapper);
         commandInvoker.execute(new SpawnEnemyCommand(
                 this,
-                EnemyFactory.create(EnemyType.REGULAR, "slime-1", new Position(220, 170))
+                EnemyFactory.create(EnemyType.REGULAR, "slime-1", new Position(220, 170), projectileDefinitions)
         ));
         commandInvoker.execute(new SpawnEnemyCommand(
                 this,
-                EnemyFactory.create(EnemyType.BOSS, "boss-1", new Position(400, 260))
+                EnemyFactory.create(EnemyType.BOSS, "boss-1", new Position(400, 260), projectileDefinitions)
         ));
     }
 
@@ -178,7 +180,8 @@ public final class AuthoritativeGameWorld {
         }
         enemies.values().removeIf(enemy -> !enemy.isAlive());
 
-        enemySpawner.tick(GameRules.FIXED_DELTA_SECONDS, players.values(), enemies.values(), bounds)
+        enemySpawner.tick(GameRules.FIXED_DELTA_SECONDS, players.values(), enemies.values(),
+                        bounds, projectileDefinitions)
                 .ifPresent(this::spawn);
 
         return snapshot();
@@ -207,7 +210,8 @@ public final class AuthoritativeGameWorld {
         Objects.requireNonNull(type);
         Objects.requireNonNull(position);
         String enemyId = "debug-" + nextDebugSpawnId++;
-        executeCommand(new SpawnEnemyCommand(this, EnemyFactory.create(type, enemyId, position)));
+        executeCommand(new SpawnEnemyCommand(this,
+                EnemyFactory.create(type, enemyId, position, projectileDefinitions)));
     }
 
     public synchronized boolean undoLastCommand() {
@@ -296,9 +300,9 @@ public final class AuthoritativeGameWorld {
 
     private CharacterItemFactory itemFactoryFor(CharacterClass characterClass) {
         return switch (characterClass) {
-            case WARRIOR -> new WarriorItemFactory();
-            case WIZARD -> new WizardItemFactory();
-            case ARCHER -> new ArcherItemFactory();
+            case WARRIOR -> new WarriorItemFactory(projectileDefinitions);
+            case WIZARD -> new WizardItemFactory(projectileDefinitions);
+            case ARCHER -> new ArcherItemFactory(projectileDefinitions);
         };
     }
 

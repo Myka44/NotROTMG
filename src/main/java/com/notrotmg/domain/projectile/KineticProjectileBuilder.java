@@ -8,17 +8,19 @@ import java.util.UUID;
 
 public final class KineticProjectileBuilder implements ProjectileBuilder {
     private final double weight;
+    private final ProjectileDefinitionFactory definitions;
     private Position position;
     private Vector2 trajectory;
     private String ownerId;
     private ProjectileSide side;
     private ProjectileSpec spec;
 
-    public KineticProjectileBuilder(double weight) {
+    public KineticProjectileBuilder(double weight, ProjectileDefinitionFactory definitions) {
         if (weight <= 0) {
             throw new IllegalArgumentException("A kinetic projectile requires a positive weight");
         }
         this.weight = weight;
+        this.definitions = Objects.requireNonNull(definitions);
     }
 
     @Override
@@ -49,13 +51,15 @@ public final class KineticProjectileBuilder implements ProjectileBuilder {
                 UUID.randomUUID().toString(),
                 ownerId,
                 side,
-                stats.spriteId(),
+                definitions.get(
+                        stats.spriteId(),
+                        Math.max(1.0, stats.speed() - weight),
+                        stats.length(),
+                        stats.damage() + weight,
+                        stats.lifetimeSeconds()
+                ),
                 position,
-                trajectory,
-                Math.max(1.0, stats.speed() - weight),
-                stats.length(),
-                stats.damage() + weight,
-                stats.lifetimeSeconds()
+                trajectory
         );
     }
 }

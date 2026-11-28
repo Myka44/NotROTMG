@@ -5,6 +5,7 @@ import com.notrotmg.domain.Position;
 import com.notrotmg.domain.enemy.decorators.RegularEnemyHealthDecorator;
 import com.notrotmg.domain.enemy.decorators.RegularEnemySpreadShotDecorator;
 import com.notrotmg.domain.enemy.decorators.RegularEnemySpeedDecorator;
+import com.notrotmg.domain.projectile.ProjectileDefinitionFactory;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -15,28 +16,29 @@ import java.util.function.UnaryOperator;
 
 /** Creates enemies and randomly applies two regular-enemy decorators. */
 public final class EnemyFactory {
-    private static final RegularEnemy REGULAR_PROTOTYPE =
-            new RegularEnemy("regular-prototype", new Position(0, 0));
-    private static final BossEnemy BOSS_PROTOTYPE =
-            new BossEnemy("boss-prototype", new Position(0, 0));
-
     private EnemyFactory() {
     }
 
-    public static Enemy create(EnemyType type, String id, Position position) {
+    public static Enemy create(EnemyType type, String id, Position position,
+                               ProjectileDefinitionFactory definitions) {
         Objects.requireNonNull(type);
         Objects.requireNonNull(position);
+        Objects.requireNonNull(definitions);
 
         return switch (type) {
-            case REGULAR -> decorateRegularEnemy(REGULAR_PROTOTYPE.copy(id, position));
-            case BOSS -> BOSS_PROTOTYPE.copy(id, position);
+            case REGULAR -> decorateRegularEnemy(
+                    new RegularEnemy("regular-prototype", new Position(0, 0), definitions)
+                            .copy(id, position)
+            );
+            case BOSS -> new BossEnemy("boss-prototype", new Position(0, 0), definitions)
+                    .copy(id, position);
         };
     }
 
     public static double sizeOf(EnemyType type) {
         return switch (Objects.requireNonNull(type)) {
-            case REGULAR -> REGULAR_PROTOTYPE.size();
-            case BOSS -> BOSS_PROTOTYPE.size();
+            case REGULAR -> RegularEnemy.SIZE;
+            case BOSS -> BossEnemy.SIZE;
         };
     }
 

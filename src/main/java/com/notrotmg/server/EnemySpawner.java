@@ -6,6 +6,7 @@ import com.notrotmg.domain.WorldBounds;
 import com.notrotmg.domain.enemy.Enemy;
 import com.notrotmg.domain.enemy.EnemyFactory;
 import com.notrotmg.domain.enemy.EnemyType;
+import com.notrotmg.domain.projectile.ProjectileDefinitionFactory;
 
 import java.util.Collection;
 import java.util.List;
@@ -30,7 +31,8 @@ final class EnemySpawner {
             double deltaSeconds,
             Collection<Player> players,
             Collection<Enemy> enemies,
-            WorldBounds bounds
+            WorldBounds bounds,
+            ProjectileDefinitionFactory definitions
     ) {
         if (deltaSeconds < 0) {
             throw new IllegalArgumentException("Delta time cannot be negative");
@@ -76,7 +78,7 @@ final class EnemySpawner {
             });
             if (!tooClose) {
                 String id = "auto-" + nextSpawnId++;
-                return Optional.of(EnemyFactory.create(type, id, new Position(x, y)));
+                return Optional.of(EnemyFactory.create(type, id, new Position(x, y), definitions));
             }
         }
         return Optional.empty();

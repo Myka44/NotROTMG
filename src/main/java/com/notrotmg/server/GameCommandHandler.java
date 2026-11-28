@@ -10,7 +10,7 @@ import java.util.Optional;
 import java.util.function.BiFunction;
 
 /** Routes command types to independently registered handling functions. */
-public final class GameCommandHandler {
+public final class GameCommandHandler implements ClientCommandProcessor {
     private final Map<
             Class<? extends ClientCommand>,
             BiFunction<String, ClientCommand, Optional<ServerMessage>>
@@ -33,6 +33,7 @@ public final class GameCommandHandler {
     }
 
     /** Returns the optional private response produced by the registered command handler. */
+    @Override
     public Optional<ServerMessage> handle(String playerId, ClientCommand command) {
         Objects.requireNonNull(playerId);
         Objects.requireNonNull(command);

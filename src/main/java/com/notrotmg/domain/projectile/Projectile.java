@@ -9,12 +9,8 @@ public final class Projectile {
     private final String id;
     private final String ownerId;
     private final ProjectileSide side;
-    private final String spriteId;
+    private final ProjectileFlyweight definition;
     private Vector2 trajectory;
-    private final double speed;
-    private final double length;
-    private final double damage;
-    private final double lifetimeSeconds;
     private Position position;
     private double remainingLifetimeSeconds;
     private double turnRateRadiansPerSecond;
@@ -23,13 +19,9 @@ public final class Projectile {
             String id,
             String ownerId,
             ProjectileSide side,
-            String spriteId,
+            ProjectileFlyweight definition,
             Position position,
-            Vector2 trajectory,
-            double speed,
-            double length,
-            double damage,
-            double lifetimeSeconds
+            Vector2 trajectory
     ) {
         if (id == null || id.isBlank()) {
             throw new IllegalArgumentException("Projectile ID cannot be blank");
@@ -37,29 +29,16 @@ public final class Projectile {
         if (ownerId == null || ownerId.isBlank()) {
             throw new IllegalArgumentException("Projectile owner ID cannot be blank");
         }
-        if (spriteId == null || spriteId.isBlank()) {
-            throw new IllegalArgumentException("Projectile sprite ID cannot be blank");
-        }
-        if (speed < 0 || length < 0 || damage < 0) {
-            throw new IllegalArgumentException("Projectile statistics cannot be negative");
-        }
-        if (lifetimeSeconds <= 0) {
-            throw new IllegalArgumentException("Projectile lifetime must be positive");
-        }
         this.id = id;
         this.ownerId = ownerId;
         this.side = Objects.requireNonNull(side);
-        this.spriteId = spriteId;
+        this.definition = Objects.requireNonNull(definition);
         this.position = Objects.requireNonNull(position);
         this.trajectory = Objects.requireNonNull(trajectory).normalized();
         if (this.trajectory.equals(Vector2.ZERO)) {
             throw new IllegalArgumentException("Projectile trajectory cannot be zero");
         }
-        this.speed = speed;
-        this.length = length;
-        this.damage = damage;
-        this.lifetimeSeconds = lifetimeSeconds;
-        this.remainingLifetimeSeconds = lifetimeSeconds;
+        this.remainingLifetimeSeconds = definition.lifetimeSeconds();
     }
 
     void setTurnRate(double radiansPerSecond) {
@@ -73,7 +52,7 @@ public final class Projectile {
         if (deltaSeconds < 0) {
             throw new IllegalArgumentException("Delta time cannot be negative");
         }
-        position = position.translated(trajectory, speed * deltaSeconds);
+        position = definition.advance(position, trajectory, deltaSeconds);
         if (turnRateRadiansPerSecond != 0) {
             trajectory = trajectory.rotated(turnRateRadiansPerSecond * deltaSeconds).normalized();
         }
@@ -97,7 +76,11 @@ public final class Projectile {
     }
 
     public String spriteId() {
-        return spriteId;
+        return definition.spriteId();
+    }
+
+    public ProjectileFlyweight definition() {
+        return definition;
     }
 
     public Position position() {
@@ -109,19 +92,19 @@ public final class Projectile {
     }
 
     public double speed() {
-        return speed;
+        return definition.speed();
     }
 
     public double length() {
-        return length;
+        return definition.length();
     }
 
     public double damage() {
-        return damage;
+        return definition.damage();
     }
 
     public double lifetimeSeconds() {
-        return lifetimeSeconds;
+        return definition.lifetimeSeconds();
     }
 
     public double remainingLifetimeSeconds() {
