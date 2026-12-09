@@ -14,11 +14,15 @@ import java.util.concurrent.ThreadLocalRandom;
 import com.notrotmg.common.logging.GameLogger;
 import com.notrotmg.domain.CharacterClass;
 import com.notrotmg.domain.Entity;
+import com.notrotmg.domain.GameIterator;
 import com.notrotmg.domain.GameRules;
 import com.notrotmg.domain.Player;
 import com.notrotmg.domain.Position;
 import com.notrotmg.domain.Vector2;
 import com.notrotmg.domain.WorldBounds;
+import com.notrotmg.domain.WorldGroup;
+import com.notrotmg.domain.WorldLeaf;
+import com.notrotmg.domain.WorldNode;
 import com.notrotmg.domain.enemy.Enemy;
 import com.notrotmg.domain.enemy.EnemyFactory;
 import com.notrotmg.domain.enemy.EnemyType;
@@ -56,6 +60,10 @@ public final class AuthoritativeGameWorld {
     private final Map<String, Player> players = new LinkedHashMap<>();
     private final Map<String, Enemy> enemies = new LinkedHashMap<>();
     private final Map<String, Projectile> projectiles = new LinkedHashMap<>();
+    private final WorldGroup world = new WorldGroup();
+    private final WorldGroup playersGroup = new WorldGroup();
+    private final WorldGroup enemiesGroup = new WorldGroup();
+    private final WorldGroup projectilesGroup = new WorldGroup();
     private final List<CombatEvent> combatEvents = new ArrayList<>();
     private final SnapshotMapper snapshotMapper;
     private final CommandInvoker commandInvoker = new CommandInvoker();
@@ -70,6 +78,7 @@ public final class AuthoritativeGameWorld {
 
     public AuthoritativeGameWorld(SnapshotMapper snapshotMapper) {
         this.snapshotMapper = Objects.requireNonNull(snapshotMapper);
+        world.add(playersGroup).add(enemiesGroup).add(projectilesGroup);
         commandInvoker.execute(new SpawnEnemyCommand(
                 this,
                 EnemyFactory.create(EnemyType.REGULAR, "slime-1", new Position(220, 170), projectileDefinitions)
@@ -93,6 +102,7 @@ public final class AuthoritativeGameWorld {
             );
             addStartingItems(player);
             players.put(playerId, player);
+            playersGroup.add(new WorldLeaf(player));
         }
         return snapshot();
     }
@@ -109,7 +119,10 @@ public final class AuthoritativeGameWorld {
 }
 
     public synchronized GameSnapshot removePlayer(String playerId) {
-        players.remove(playerId);
+        Player removed = players.remove(playerId);
+        if (removed != null) {
+            removeNode(playersGroup, playerId);
+        }
         return snapshot();
     }
 
@@ -173,12 +186,20 @@ public final class AuthoritativeGameWorld {
                             : CombatEvent.Kind.ENEMY_HIT;
                     combatEvents.add(new CombatEvent(kind, ""));
                 }
-                iterator.remove();
+                removeProjectile(iterator, projectile);
             } else if (projectile.isExpired() || isOutsideWorld(projectile)) {
-                iterator.remove();
+                removeProjectile(iterator, projectile);
             }
         }
-        enemies.values().removeIf(enemy -> !enemy.isAlive());
+
+        Iterator<Map.Entry<String, Enemy>> enemyIterator = enemies.entrySet().iterator();
+        while (enemyIterator.hasNext()) {
+            Map.Entry<String, Enemy> entry = enemyIterator.next();
+            if (!entry.getValue().isAlive()) {
+                enemyIterator.remove();
+                removeNode(enemiesGroup, entry.getKey());
+            }
+        }
 
         enemySpawner.tick(GameRules.FIXED_DELTA_SECONDS, players.values(), enemies.values(),
                         bounds, projectileDefinitions)
@@ -193,13 +214,20 @@ public final class AuthoritativeGameWorld {
             return false;
         }
         enemies.put(enemy.id(), enemy);
-        logger.log("Spawning enemy " + enemy.id());
+        WorldLeaf leaf = new WorldLeaf(enemy);
+        enemiesGroup.add(leaf);
+        leaf.accept(new DebugLogVisitor());
         return true;
     }
 
     public synchronized boolean despawn(String enemyId) {
         Objects.requireNonNull(enemyId);
-        return enemies.remove(enemyId) != null;
+        Enemy removed = enemies.remove(enemyId);
+        if (removed == null) {
+            return false;
+        }
+        removeNode(enemiesGroup, enemyId);
+        return true;
     }
 
     public synchronized void executeCommand(GameCommand command) {
@@ -225,7 +253,12 @@ public final class AuthoritativeGameWorld {
     }
 
     public synchronized GameSnapshot snapshot() {
-        return snapshotMapper.gameSnapshot(players.values(), enemies.values(), projectiles.values());
+        SnapshotVisitor visitor = new SnapshotVisitor();
+        GameIterator<WorldNode> iterator = world.iterator();
+        while (iterator.hasNext()) {
+            iterator.next().accept(visitor);
+        }
+        return snapshotMapper.gameSnapshot(visitor);
     }
 
     public synchronized List<CombatEvent> drainCombatEvents() {
@@ -238,7 +271,10 @@ public final class AuthoritativeGameWorld {
         if (attack.isEmpty()) {
             return;
         }
-        attack.forEach(projectile -> projectiles.put(projectile.id(), projectile));
+        attack.forEach(projectile -> {
+            projectiles.put(projectile.id(), projectile);
+            projectilesGroup.add(new WorldLeaf(projectile));
+        });
         // A spread or radial attack is one event, regardless of its projectile count.
         Projectile first = attack.get(0);
         CombatEvent.Kind kind = first.side() == ProjectileSide.PLAYER
@@ -262,22 +298,26 @@ public final class AuthoritativeGameWorld {
     }
 
     private Entity firstHitTarget(Projectile projectile, Position previousPosition) {
-        Iterable<? extends Entity> targets = projectile.side() == ProjectileSide.PLAYER
-                ? enemies.values()
-                : players.values();
-        Entity firstTarget = null;
-        double firstFraction = Double.POSITIVE_INFINITY;
-        for (Entity target : targets) {
-            if (!target.isAlive()) {
-                continue;
-            }
-            double fraction = ProjectileCollision.hitFraction(projectile, previousPosition, target);
-            if (fraction < firstFraction) {
-                firstFraction = fraction;
-                firstTarget = target;
+        HitDetectionVisitor visitor = new HitDetectionVisitor(projectile, previousPosition);
+        WorldGroup targets = projectile.side() == ProjectileSide.PLAYER ? enemiesGroup : playersGroup;
+        targets.accept(visitor);
+        return visitor.bestTarget();
+    }
+
+    private void removeProjectile(Iterator<Projectile> iterator, Projectile projectile) {
+        iterator.remove();
+        removeNode(projectilesGroup, projectile.id());
+    }
+
+    private void removeNode(WorldGroup group, String id) {
+        GameIterator<WorldNode> iterator = group.iterator();
+        while (iterator.hasNext()) {
+            WorldNode node = iterator.next();
+            if (node instanceof WorldLeaf leaf && leaf.id().equals(id)) {
+                group.remove(node);
+                return;
             }
         }
-        return firstTarget;
     }
 
     private boolean isOutsideWorld(Projectile projectile) {

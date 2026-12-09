@@ -5,6 +5,7 @@ import com.notrotmg.domain.EntityStats;
 import com.notrotmg.domain.Position;
 import com.notrotmg.domain.Vector2;
 import com.notrotmg.domain.WorldBounds;
+import com.notrotmg.domain.WorldVisitor;
 import com.notrotmg.domain.projectile.AttackContext;
 import com.notrotmg.domain.projectile.AttackStrategy;
 import com.notrotmg.domain.projectile.Projectile;
@@ -56,6 +57,11 @@ public abstract class Enemy extends Entity implements EnemyPrototype {
         this.stopDistance = stopDistance;
         this.attackRange = attackRange;
         this.attackCooldownSeconds = attackCooldownSeconds;
+    }
+
+    @Override
+    public void accept(WorldVisitor visitor) {
+        visitor.visit(this);
     }
 
     public String name() {

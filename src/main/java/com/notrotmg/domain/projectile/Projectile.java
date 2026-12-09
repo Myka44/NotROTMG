@@ -2,10 +2,12 @@ package com.notrotmg.domain.projectile;
 
 import com.notrotmg.domain.Position;
 import com.notrotmg.domain.Vector2;
+import com.notrotmg.domain.WorldObject;
+import com.notrotmg.domain.WorldVisitor;
 
 import java.util.Objects;
 
-public final class Projectile {
+public final class Projectile implements WorldObject {
     private final String id;
     private final String ownerId;
     private final ProjectileSide side;
@@ -61,6 +63,11 @@ public final class Projectile {
 
     public boolean isExpired() {
         return remainingLifetimeSeconds <= 0;
+    }
+
+    @Override
+    public void accept(WorldVisitor visitor) {
+        visitor.visit(this);
     }
 
     public String id() {

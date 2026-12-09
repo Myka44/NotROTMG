@@ -69,26 +69,30 @@ public final class GameClient implements AutoCloseable {
     }
 
     private void notifyConnected() {
-        for (GameClientListener listener : listeners) {
-            listener.onConnected();
+        ListenerIterator iterator = new ListenerIterator(listeners);
+        while (iterator.hasNext()) {
+            iterator.next().onConnected();
         }
     }
 
     private void notifyMessage(ServerMessage message) {
-        for (GameClientListener listener : listeners) {
-            listener.onMessage(message);
+        ListenerIterator iterator = new ListenerIterator(listeners);
+        while (iterator.hasNext()) {
+            iterator.next().onMessage(message);
         }
     }
 
     private void notifyDisconnected(int statusCode, String reason) {
-        for (GameClientListener listener : listeners) {
-            listener.onDisconnected(statusCode, reason);
+        ListenerIterator iterator = new ListenerIterator(listeners);
+        while (iterator.hasNext()) {
+            iterator.next().onDisconnected(statusCode, reason);
         }
     }
 
     private void notifyError(String message) {
-        for (GameClientListener listener : listeners) {
-            listener.onError(message);
+        ListenerIterator iterator = new ListenerIterator(listeners);
+        while (iterator.hasNext()) {
+            iterator.next().onError(message);
         }
     }
 

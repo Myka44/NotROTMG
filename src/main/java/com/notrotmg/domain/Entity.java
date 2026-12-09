@@ -2,7 +2,7 @@ package com.notrotmg.domain;
 
 import java.util.Objects;
 
-public abstract class Entity {
+public abstract class Entity implements WorldObject {
     private String id;
     private final double size;
     private final EntityStats stats;
