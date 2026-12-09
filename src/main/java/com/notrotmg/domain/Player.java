@@ -30,6 +30,11 @@ public final class Player extends Entity implements Movable {
         this.characterClass = Objects.requireNonNull(characterClass);
     }
 
+    @Override
+    public void accept(WorldVisitor visitor) {
+        visitor.visit(this);
+    }
+
     public void movementDirection(Vector2 direction) {
         movementDirection = Objects.requireNonNull(direction).normalized();
     }

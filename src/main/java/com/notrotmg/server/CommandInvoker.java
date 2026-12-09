@@ -1,5 +1,7 @@
 package com.notrotmg.server;
 
+import com.notrotmg.domain.GameIterator;
+
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
@@ -42,7 +44,18 @@ public final class CommandInvoker {
         return true;
     }
 
+    /** Exposes the undo history as a pattern iterator instead of the raw deque. */
+    public GameIterator<GameCommand> historyIterator() {
+        return new CommandHistoryIterator(undoHistory);
+    }
+
     public int historySize() {
-        return undoHistory.size();
+        int count = 0;
+        GameIterator<GameCommand> iterator = historyIterator();
+        while (iterator.hasNext()) {
+            iterator.next();
+            count++;
+        }
+        return count;
     }
 }

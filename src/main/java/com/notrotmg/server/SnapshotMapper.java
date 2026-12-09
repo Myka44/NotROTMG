@@ -9,44 +9,42 @@ import com.notrotmg.domain.item.Inventory;
 import com.notrotmg.domain.item.Item;
 import com.notrotmg.domain.item.ItemSlot;
 import com.notrotmg.domain.projectile.Projectile;
-import com.notrotmg.protocol.servertoclient.EnemySnapshot;
 import com.notrotmg.protocol.servertoclient.GameSnapshot;
 import com.notrotmg.protocol.servertoclient.InventorySlotSnapshot;
 import com.notrotmg.protocol.servertoclient.InventorySnapshot;
 import com.notrotmg.protocol.servertoclient.ItemSnapshot;
-import com.notrotmg.protocol.servertoclient.PlayerSnapshot;
-import com.notrotmg.protocol.servertoclient.ProjectileSnapshot;
 
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /** Converts authoritative domain objects into immutable network messages. */
 public final class SnapshotMapper {
+    public GameSnapshot gameSnapshot(SnapshotVisitor visitor) {
+        Objects.requireNonNull(visitor);
+        return new GameSnapshot(
+                GameRules.WORLD_WIDTH,
+                GameRules.WORLD_HEIGHT,
+                visitor.players(),
+                visitor.enemies(),
+                visitor.projectiles(),
+                null
+        );
+    }
+
     public GameSnapshot gameSnapshot(
             Collection<Player> players,
             Collection<Enemy> enemies,
             Collection<Projectile> projectiles
     ) {
-        List<PlayerSnapshot> playerSnapshots = players.stream()
-                .map(this::playerSnapshot)
-                .toList();
-        List<EnemySnapshot> enemySnapshots = enemies.stream()
-                .map(this::enemySnapshot)
-                .toList();
-        List<ProjectileSnapshot> projectileSnapshots = projectiles.stream()
-                .map(this::projectileSnapshot)
-                .toList();
-        return new GameSnapshot(
-                GameRules.WORLD_WIDTH,
-                GameRules.WORLD_HEIGHT,
-                playerSnapshots,
-                enemySnapshots,
-                projectileSnapshots,
-                null
-        );
+        SnapshotVisitor visitor = new SnapshotVisitor();
+        players.forEach(visitor::visit);
+        enemies.forEach(visitor::visit);
+        projectiles.forEach(visitor::visit);
+        return gameSnapshot(visitor);
     }
 
     public InventorySnapshot inventorySnapshot(Inventory inventory) {
@@ -64,44 +62,6 @@ public final class SnapshotMapper {
             equippedItems.put(entry.getKey(), itemSnapshot(entry.getValue()));
         }
         return new InventorySnapshot(inventorySlots, equippedItems);
-    }
-
-    private PlayerSnapshot playerSnapshot(Player player) {
-        return new PlayerSnapshot(
-                player.id(),
-                (int) Math.round(player.position().x()),
-                (int) Math.round(player.position().y()),
-                (int) Math.round(player.size()),
-                player.level(),
-                player.currentHealth(),
-                player.stats().maxHealth(),
-                player.characterClass()
-        );
-    }
-
-    private EnemySnapshot enemySnapshot(Enemy enemy) {
-        return new EnemySnapshot(
-                enemy.id(),
-                enemy.type(),
-                (int) Math.round(enemy.position().x()),
-                (int) Math.round(enemy.position().y()),
-                (int) Math.round(enemy.size()),
-                enemy.currentHealth(),
-                enemy.stats().maxHealth(),
-                enemy.accessories()
-        );
-    }
-
-    private ProjectileSnapshot projectileSnapshot(Projectile projectile) {
-        return new ProjectileSnapshot(
-                projectile.id(),
-                projectile.spriteId(),
-                projectile.position().x(),
-                projectile.position().y(),
-                projectile.trajectory().x(),
-                projectile.trajectory().y(),
-                projectile.length()
-        );
     }
 
     private ItemSnapshot itemSnapshot(Item item) {
