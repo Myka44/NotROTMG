@@ -5,7 +5,7 @@ public record AttackInput(
         double targetX,
         double targetY,
         boolean firing
-) implements ClientCommand {
+) implements ClientRequest {
     public AttackInput {
         if (!Double.isFinite(targetX) || !Double.isFinite(targetY)) {
             throw new IllegalArgumentException("Attack target coordinates must be finite");

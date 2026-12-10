@@ -6,14 +6,14 @@ import com.notrotmg.domain.GameRules;
 import com.notrotmg.domain.Position;
 import com.notrotmg.domain.item.EquipmentSlot;
 import com.notrotmg.protocol.clienttoserver.AttackInput;
-import com.notrotmg.protocol.clienttoserver.ClientCommand;
-import com.notrotmg.protocol.clienttoserver.DropItemCommand;
-import com.notrotmg.protocol.clienttoserver.EquipItemCommand;
-import com.notrotmg.protocol.clienttoserver.JoinGameCommand;
+import com.notrotmg.protocol.clienttoserver.ClientRequest;
+import com.notrotmg.protocol.clienttoserver.DropItemRequest;
+import com.notrotmg.protocol.clienttoserver.EquipItemRequest;
+import com.notrotmg.protocol.clienttoserver.JoinGameRequest;
 import com.notrotmg.protocol.clienttoserver.PlayerInput;
 import com.notrotmg.protocol.clienttoserver.SpawnEnemyRequest;
-import com.notrotmg.protocol.clienttoserver.UnequipItemCommand;
-import com.notrotmg.protocol.clienttoserver.UndoCommand;
+import com.notrotmg.protocol.clienttoserver.UnequipItemRequest;
+import com.notrotmg.protocol.clienttoserver.UndoRequest;
 import com.notrotmg.protocol.servertoclient.GameSnapshot;
 import com.notrotmg.protocol.servertoclient.ServerMessage;
 import com.notrotmg.protocol.servertoclient.Snapshot;
@@ -140,7 +140,7 @@ public final class GameSessionFacade {
     }
 
     public void equipItem(int inventorySlot) {
-        send(new EquipItemCommand(inventorySlot));
+        send(new EquipItemRequest(inventorySlot));
     }
 
     public Position playerScreenPosition() {
@@ -152,11 +152,11 @@ public final class GameSessionFacade {
     }
 
     public void unequipItem(EquipmentSlot equipmentSlot) {
-        send(new UnequipItemCommand(equipmentSlot));
+        send(new UnequipItemRequest(equipmentSlot));
     }
 
     public void dropItem(int inventorySlot) {
-        send(new DropItemCommand(inventorySlot));
+        send(new DropItemRequest(inventorySlot));
     }
 
     public void spawnEnemy(double x, double y) {
@@ -164,10 +164,10 @@ public final class GameSessionFacade {
     }
 
     public void undo() {
-        send(new UndoCommand());
+        send(new UndoRequest());
     }
 
-    private void send(ClientCommand command) {
+    private void send(ClientRequest command) {
         gameClient.send(command);
     }
 
@@ -200,7 +200,7 @@ public final class GameSessionFacade {
         routingListener = new GameClientListener() {
             @Override
             public void onConnected() {
-                send(new JoinGameCommand(characterClass));
+                send(new JoinGameRequest(characterClass));
                 Platform.runLater(() -> controls.stop());
                 statusListener.onConnected();
             }

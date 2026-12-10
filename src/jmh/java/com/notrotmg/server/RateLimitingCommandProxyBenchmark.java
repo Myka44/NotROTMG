@@ -1,8 +1,8 @@
 package com.notrotmg.server;
 
-import com.notrotmg.protocol.clienttoserver.ClientCommand;
+import com.notrotmg.protocol.clienttoserver.ClientRequest;
 import com.notrotmg.protocol.clienttoserver.SpawnEnemyRequest;
-import com.notrotmg.protocol.clienttoserver.UndoCommand;
+import com.notrotmg.protocol.clienttoserver.UndoRequest;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
 import org.openjdk.jmh.annotations.Fork;
@@ -49,8 +49,8 @@ public class RateLimitingCommandProxyBenchmark {
         @Param({"spawn", "undo"})
         public String commandType;
 
-        ClientCommand command;
-        GameCommandHandler direct;
+        ClientRequest command;
+        ClientRequestHandler direct;
         RateLimitingCommandProxy allowedProxy;
         RateLimitingCommandProxy rejectedProxy;
         AtomicLong handled;
@@ -60,14 +60,14 @@ public class RateLimitingCommandProxyBenchmark {
         public void setUp() {
             command = "spawn".equals(commandType)
                     ? new SpawnEnemyRequest(100, 100)
-                    : new UndoCommand();
+                    : new UndoRequest();
             handled = new AtomicLong();
-            direct = new GameCommandHandler()
+            direct = new ClientRequestHandler()
                     .register(SpawnEnemyRequest.class, (playerId, request) -> {
                         handled.incrementAndGet();
                         return Optional.empty();
                     })
-                    .register(UndoCommand.class, (playerId, request) -> {
+                    .register(UndoRequest.class, (playerId, request) -> {
                         handled.incrementAndGet();
                         return Optional.empty();
                     });
@@ -77,12 +77,11 @@ public class RateLimitingCommandProxyBenchmark {
             rejectedProxy = new RateLimitingCommandProxy(direct, COOLDOWN, () -> 0L);
             rejectedProxy.handle(PLAYER_ID, command);
             rejectedProxy.handle(PLAYER_ID, command);
-            ClientCommand otherCommand = "spawn".equals(commandType)
-                    ? new UndoCommand()
+            ClientRequest otherCommand = "spawn".equals(commandType)
+                    ? new UndoRequest()
                     : new SpawnEnemyRequest(100, 100);
             rejectedProxy.handle(PLAYER_ID, otherCommand);
             rejectedProxy.handle("other-player", command);
-            rejectedProxy.forgetPlayer(PLAYER_ID);
             rejectedProxy.handle(PLAYER_ID, command);
             if (handled.get() != 4) {
                 throw new IllegalStateException("Proxy cooldowns must be independent by player and command type");

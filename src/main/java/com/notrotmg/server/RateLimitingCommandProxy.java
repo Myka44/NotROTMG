@@ -1,8 +1,8 @@
 package com.notrotmg.server;
 
-import com.notrotmg.protocol.clienttoserver.ClientCommand;
+import com.notrotmg.protocol.clienttoserver.ClientRequest;
 import com.notrotmg.protocol.clienttoserver.SpawnEnemyRequest;
-import com.notrotmg.protocol.clienttoserver.UndoCommand;
+import com.notrotmg.protocol.clienttoserver.UndoRequest;
 import com.notrotmg.protocol.servertoclient.ServerMessage;
 
 import java.time.Duration;
@@ -14,22 +14,22 @@ import java.util.Set;
 import java.util.function.LongSupplier;
 
 /** Allows at most one spawn and one undo command per player per cooldown period. */
-public final class RateLimitingCommandProxy implements ClientCommandProcessor {
-    private static final Set<Class<? extends ClientCommand>> LIMITED_TYPES = Set.of(
-            SpawnEnemyRequest.class, UndoCommand.class
+public final class RateLimitingCommandProxy implements ClientRequestProcessor {
+    private static final Set<Class<? extends ClientRequest>> LIMITED_TYPES = Set.of(
+            SpawnEnemyRequest.class, UndoRequest.class
     );
 
-    private final ClientCommandProcessor delegate;
+    private final ClientRequestHandler realSubject;
     private final long cooldownNanos;
     private final LongSupplier clock;
-    private final Map<CommandKey, Long> lastAcceptedAt = new HashMap<>();
+    private final Map<RequestKey, Long> lastAcceptedAt = new HashMap<>();
 
-    public RateLimitingCommandProxy(ClientCommandProcessor delegate) {
-        this(delegate, Duration.ofSeconds(1), System::nanoTime);
+    public RateLimitingCommandProxy(ClientRequestHandler realSubject) {
+        this(realSubject, Duration.ofSeconds(1), System::nanoTime);
     }
 
-    RateLimitingCommandProxy(ClientCommandProcessor delegate, Duration cooldown, LongSupplier clock) {
-        this.delegate = Objects.requireNonNull(delegate);
+    RateLimitingCommandProxy(ClientRequestHandler realSubject, Duration cooldown, LongSupplier clock) {
+        this.realSubject = Objects.requireNonNull(realSubject);
         this.cooldownNanos = Objects.requireNonNull(cooldown).toNanos();
         if (cooldownNanos <= 0) {
             throw new IllegalArgumentException("Command cooldown must be positive");
@@ -38,14 +38,14 @@ public final class RateLimitingCommandProxy implements ClientCommandProcessor {
     }
 
     @Override
-    public Optional<ServerMessage> handle(String playerId, ClientCommand command) {
+    public Optional<ServerMessage> handle(String playerId, ClientRequest command) {
         Objects.requireNonNull(playerId);
         Objects.requireNonNull(command);
         if (!LIMITED_TYPES.contains(command.getClass())) {
-            return delegate.handle(playerId, command);
+            return realSubject.handle(playerId, command);
         }
 
-        CommandKey key = new CommandKey(playerId, command.getClass());
+        RequestKey key = new RequestKey(playerId, command.getClass());
         synchronized (lastAcceptedAt) {
             long now = clock.getAsLong();
             Long lastAccepted = lastAcceptedAt.get(key);
@@ -54,16 +54,9 @@ public final class RateLimitingCommandProxy implements ClientCommandProcessor {
             }
             lastAcceptedAt.put(key, now);
         }
-        return delegate.handle(playerId, command);
+        return realSubject.handle(playerId, command);
     }
 
-    public void forgetPlayer(String playerId) {
-        Objects.requireNonNull(playerId);
-        synchronized (lastAcceptedAt) {
-            lastAcceptedAt.keySet().removeIf(key -> key.playerId().equals(playerId));
-        }
-    }
-
-    private record CommandKey(String playerId, Class<? extends ClientCommand> commandType) {
+    private record RequestKey(String playerId, Class<? extends ClientRequest> requestType) {
     }
 }
