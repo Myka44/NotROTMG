@@ -7,12 +7,12 @@ import java.util.Objects;
 
 /**
  * Composite node that treats a group of world nodes as a single world node.
- * Safe variant: child management is available only on this class, not on
- * {@link WorldNode}.
+ * Transparent variant: child management is part of {@link WorldNode}.
  */
 public class WorldGroup implements WorldNode {
     private final List<WorldNode> children = new ArrayList<>();
 
+    @Override
     public WorldGroup add(WorldNode node) {
         children.add(Objects.requireNonNull(node));
         return this;
@@ -22,6 +22,7 @@ public class WorldGroup implements WorldNode {
      * Removes the exact node reference from this group or any nested group.
      * Domain objects should be wrapped in a {@link WorldLeaf} before calling.
      */
+    @Override
     public boolean remove(WorldNode node) {
         Objects.requireNonNull(node);
         if (children.remove(node)) {

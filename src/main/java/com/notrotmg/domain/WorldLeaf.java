@@ -33,4 +33,14 @@ public final class WorldLeaf implements WorldNode {
     public int size() {
         return 1;
     }
+
+    @Override
+    public WorldNode add(WorldNode node) {
+        throw new UnsupportedOperationException("WorldLeaf cannot contain children");
+    }
+
+    @Override
+    public boolean remove(WorldNode node) {
+        throw new UnsupportedOperationException("WorldLeaf has no children");
+    }
 }
