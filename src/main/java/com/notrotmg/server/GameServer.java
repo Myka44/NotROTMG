@@ -6,14 +6,14 @@ import com.notrotmg.domain.Position;
 import com.notrotmg.domain.enemy.EnemyType;
 import com.notrotmg.protocol.GameProtocol;
 import com.notrotmg.protocol.clienttoserver.AttackInput;
-import com.notrotmg.protocol.clienttoserver.ClientCommand;
-import com.notrotmg.protocol.clienttoserver.DropItemCommand;
-import com.notrotmg.protocol.clienttoserver.EquipItemCommand;
-import com.notrotmg.protocol.clienttoserver.JoinGameCommand;
+import com.notrotmg.protocol.clienttoserver.ClientRequest;
+import com.notrotmg.protocol.clienttoserver.DropItemRequest;
+import com.notrotmg.protocol.clienttoserver.EquipItemRequest;
+import com.notrotmg.protocol.clienttoserver.JoinGameRequest;
 import com.notrotmg.protocol.clienttoserver.PlayerInput;
 import com.notrotmg.protocol.clienttoserver.SpawnEnemyRequest;
-import com.notrotmg.protocol.clienttoserver.UnequipItemCommand;
-import com.notrotmg.protocol.clienttoserver.UndoCommand;
+import com.notrotmg.protocol.clienttoserver.UnequipItemRequest;
+import com.notrotmg.protocol.clienttoserver.UndoRequest;
 import com.notrotmg.protocol.servertoclient.CombatEvents;
 import com.notrotmg.protocol.servertoclient.GameSnapshot;
 import com.notrotmg.protocol.servertoclient.ServerMessage;
@@ -33,7 +33,7 @@ public final class GameServer implements AutoCloseable {
     private final int port;
     private final JacksonJsonCodec jsonCodec;
     private final AuthoritativeGameWorld world;
-    private final RateLimitingCommandProxy commandHandler;
+    private final ClientRequestProcessor clientRequestProcessor;
     private final ClientRegistry clients;
     private final GameLoop gameLoop;
     private volatile GameSnapshot lastPublishedSnapshot;
@@ -65,15 +65,15 @@ public final class GameServer implements AutoCloseable {
         this.port = port;
         this.jsonCodec = Objects.requireNonNull(jsonCodec);
         this.world = Objects.requireNonNull(world);
-        this.commandHandler = new RateLimitingCommandProxy(createCommandHandler(this.world));
+        this.clientRequestProcessor = new RateLimitingCommandProxy(createRequestHandler(this.world));
         this.clients = Objects.requireNonNull(clients);
         this.gameLoop = Objects.requireNonNull(gameLoop);
         this.lastPublishedSnapshot = world.snapshot();
     }
 
-    private static GameCommandHandler createCommandHandler(AuthoritativeGameWorld world) {
-        return new GameCommandHandler()
-                .register(JoinGameCommand.class, (playerId, command) -> {
+    private static ClientRequestHandler createRequestHandler(AuthoritativeGameWorld world) {
+        return new ClientRequestHandler()
+                .register(JoinGameRequest.class, (playerId, command) -> {
                     world.addPlayer(playerId, command.characterClass());
                     return inventoryResponse(world, playerId);
                 })
@@ -85,15 +85,15 @@ public final class GameServer implements AutoCloseable {
                     world.acceptAttackInput(playerId, input);
                     return Optional.empty();
                 })
-                .register(EquipItemCommand.class, (playerId, command) -> {
+                .register(EquipItemRequest.class, (playerId, command) -> {
                     world.equipItem(playerId, command.inventorySlot());
                     return inventoryResponse(world, playerId);
                 })
-                .register(UnequipItemCommand.class, (playerId, command) -> {
+                .register(UnequipItemRequest.class, (playerId, command) -> {
                     boolean changed = world.unequipItem(playerId, command.equipmentSlot());
                     return changed ? inventoryResponse(world, playerId) : Optional.empty();
                 })
-                .register(DropItemCommand.class, (playerId, command) -> {
+                .register(DropItemRequest.class, (playerId, command) -> {
                     boolean changed = world.dropItem(playerId, command.inventorySlot());
                     return changed ? inventoryResponse(world, playerId) : Optional.empty();
                 })
@@ -104,7 +104,7 @@ public final class GameServer implements AutoCloseable {
                     );
                     return Optional.empty();
                 })
-                .register(UndoCommand.class, (playerId, command) -> {
+                .register(UndoRequest.class, (playerId, command) -> {
                     world.undoLastCommand();
                     return Optional.empty();
                 });
@@ -161,9 +161,9 @@ public final class GameServer implements AutoCloseable {
     private void onMessage(WsMessageContext connection) {
         clients.playerId(connection).ifPresent(playerId -> {
             try {
-                ClientCommand command = jsonCodec.decode(connection.message(), ClientCommand.class);
+                ClientRequest command = jsonCodec.decode(connection.message(), ClientRequest.class);
 
-                commandHandler.handle(playerId, command)
+                clientRequestProcessor.handle(playerId, command)
                         .ifPresent(response -> sendMessage(connection, response));
             } catch (RuntimeException exception) {
                 System.err.println("Rejected client message: " + exception.getMessage());
@@ -182,7 +182,6 @@ public final class GameServer implements AutoCloseable {
 
     private void removeClient(WsContext connection) {
         clients.unregister(connection).ifPresent(playerId -> {
-            commandHandler.forgetPlayer(playerId);
             world.removePlayer(playerId);
             publishCurrentSnapshot(true);
             System.out.println(

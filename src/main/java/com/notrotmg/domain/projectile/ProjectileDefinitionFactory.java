@@ -7,13 +7,13 @@ import java.util.Map;
 
 /** Returns the same definition for every matching set of final projectile properties. */
 public final class ProjectileDefinitionFactory {
-    private final Map<String, List<ProjectileDefinition>> definitions = new HashMap<>();
+    private final Map<String, List<ProjectileFlyweight>> definitions = new HashMap<>();
 
-    public synchronized ProjectileDefinition get(String spriteId, double speed, double length,
+    public synchronized ProjectileFlyweight get(String spriteId, double speed, double length,
                                                  double damage, double lifetimeSeconds) {
-        List<ProjectileDefinition> candidates = definitions.get(spriteId);
+        List<ProjectileFlyweight> candidates = definitions.get(spriteId);
         if (candidates != null) {
-            for (ProjectileDefinition candidate : candidates) {
+            for (ProjectileFlyweight candidate : candidates) {
                 if (Double.compare(candidate.speed(), speed) == 0
                         && Double.compare(candidate.length(), length) == 0
                         && Double.compare(candidate.damage(), damage) == 0

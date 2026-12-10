@@ -1,7 +1,7 @@
 package com.notrotmg.client;
 
 import com.notrotmg.common.json.JacksonJsonCodec;
-import com.notrotmg.protocol.clienttoserver.ClientCommand;
+import com.notrotmg.protocol.clienttoserver.ClientRequest;
 import com.notrotmg.protocol.servertoclient.ServerMessage;
 
 import java.net.URI;
@@ -46,7 +46,7 @@ public final class GameClient implements AutoCloseable {
         });
     }
 
-    public synchronized void send(ClientCommand command) {
+    public synchronized void send(ClientRequest command) {
         WebSocket socket = webSocket;
         if (socket == null) {
             return;
