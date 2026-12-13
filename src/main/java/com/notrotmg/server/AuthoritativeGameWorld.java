@@ -3,7 +3,6 @@ package com.notrotmg.server;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
-import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -23,6 +22,7 @@ import com.notrotmg.domain.WorldBounds;
 import com.notrotmg.domain.WorldGroup;
 import com.notrotmg.domain.WorldLeaf;
 import com.notrotmg.domain.WorldNode;
+import com.notrotmg.domain.WorldObject;
 import com.notrotmg.domain.enemy.Enemy;
 import com.notrotmg.domain.enemy.EnemyFactory;
 import com.notrotmg.domain.enemy.EnemyType;
@@ -57,13 +57,11 @@ public final class AuthoritativeGameWorld {
             GameRules.WORLD_WIDTH,
             GameRules.WORLD_HEIGHT
     );
-    private final Map<String, Player> players = new LinkedHashMap<>();
-    private final Map<String, Enemy> enemies = new LinkedHashMap<>();
-    private final Map<String, Projectile> projectiles = new LinkedHashMap<>();
     private final WorldGroup world = new WorldGroup();
     private final WorldGroup playersGroup = new WorldGroup();
     private final WorldGroup enemiesGroup = new WorldGroup();
-    private final WorldGroup projectilesGroup = new WorldGroup();
+    private final WorldGroup orphanProjectiles = new WorldGroup();
+    private final Map<String, ActorGroup> actorGroups = new LinkedHashMap<>();
     private final List<CombatEvent> combatEvents = new ArrayList<>();
     private final SnapshotMapper snapshotMapper;
     private final CommandInvoker commandInvoker = new CommandInvoker();
@@ -78,12 +76,12 @@ public final class AuthoritativeGameWorld {
 
     public AuthoritativeGameWorld(SnapshotMapper snapshotMapper) {
         this.snapshotMapper = Objects.requireNonNull(snapshotMapper);
-        world.add(playersGroup).add(enemiesGroup).add(projectilesGroup);
+        world.add(playersGroup).add(enemiesGroup).add(orphanProjectiles);
         commandInvoker.execute(new SpawnEnemyCommand(
                 this,
                 EnemyFactory.create(EnemyType.REGULAR, "slime-1", new Position(220, 170), projectileDefinitions)
         ));
-        commandInvoker.execute(new SpawnEnemyCommand(
+        commandInvoker.execute(new SpawnBossCommand(
                 this,
                 EnemyFactory.create(EnemyType.BOSS, "boss-1", new Position(400, 260), projectileDefinitions)
         ));
@@ -91,7 +89,7 @@ public final class AuthoritativeGameWorld {
 
     public synchronized GameSnapshot addPlayer(String playerId, CharacterClass characterClass) {
         Objects.requireNonNull(characterClass);
-        if (!players.containsKey(playerId)) {
+        if (!actorGroups.containsKey(playerId)) {
             int spawnSlot = firstAvailableSpawnSlot();
             int[] spawn = SPAWN_POSITIONS[spawnSlot];
             Player player = new Player(
@@ -101,8 +99,7 @@ public final class AuthoritativeGameWorld {
                     characterClass
             );
             addStartingItems(player);
-            players.put(playerId, player);
-            playersGroup.add(new WorldLeaf(player));
+            registerActor(player, playersGroup, false);
         }
         return snapshot();
     }
@@ -119,22 +116,21 @@ public final class AuthoritativeGameWorld {
 }
 
     public synchronized GameSnapshot removePlayer(String playerId) {
-        Player removed = players.remove(playerId);
-        if (removed != null) {
-            removeNode(playersGroup, playerId);
+        if (findPlayer(playerId) != null) {
+            removeActor(playerId);
         }
         return snapshot();
     }
 
     public synchronized void acceptInput(String playerId, PlayerInput input) {
-        Player player = players.get(playerId);
+        Player player = findPlayer(playerId);
         if (player != null) {
             player.movementDirection(new Vector2(input.horizontal(), input.vertical()));
         }
     }
 
     public synchronized void acceptAttackInput(String playerId, AttackInput input) {
-        Player player = players.get(playerId);
+        Player player = findPlayer(playerId);
         if (player != null) {
             player.attackInput(new Position(input.targetX(), input.targetY()), input.firing());
         }
@@ -153,7 +149,7 @@ public final class AuthoritativeGameWorld {
     }
 
     public synchronized Optional<InventorySnapshot> inventorySnapshot(String playerId) {
-        Player player = players.get(playerId);
+        Player player = findPlayer(playerId);
         return player == null
                 ? Optional.empty()
                 : Optional.of(snapshotMapper.inventorySnapshot(player.inventory()));
@@ -161,18 +157,20 @@ public final class AuthoritativeGameWorld {
 
     public synchronized GameSnapshot tick() {
         combatEvents.clear();
-        players.values().forEach(player -> player.move(GameRules.FIXED_DELTA_SECONDS, bounds));
-        players.values().forEach(player -> addAttack(player.updateAttack(GameRules.FIXED_DELTA_SECONDS)));
-        for (Enemy enemy : enemies.values()) {
-            Player target = nearestLivingPlayer(enemy);
+        List<Player> players = actors(playersGroup, Player.class);
+        List<Enemy> enemies = actors(enemiesGroup, Enemy.class);
+
+        players.forEach(player -> player.move(GameRules.FIXED_DELTA_SECONDS, bounds));
+        players.forEach(player -> addAttack(player.updateAttack(GameRules.FIXED_DELTA_SECONDS)));
+        for (Enemy enemy : enemies) {
+            Player target = nearestLivingPlayer(enemy, players);
             if (target != null) {
                 addAttack(enemy.update(target.center(), GameRules.FIXED_DELTA_SECONDS, bounds));
             }
         }
 
-        Iterator<Projectile> iterator = projectiles.values().iterator();
-        while (iterator.hasNext()) {
-            Projectile projectile = iterator.next();
+        List<Projectile> projectiles = actors(world, Projectile.class);
+        for (Projectile projectile : projectiles) {
             Position previousPosition = projectile.position();
             projectile.update(GameRules.FIXED_DELTA_SECONDS);
 
@@ -186,47 +184,75 @@ public final class AuthoritativeGameWorld {
                             : CombatEvent.Kind.ENEMY_HIT;
                     combatEvents.add(new CombatEvent(kind, ""));
                 }
-                removeProjectile(iterator, projectile);
+                removeProjectile(projectile);
             } else if (projectile.isExpired() || isOutsideWorld(projectile)) {
-                removeProjectile(iterator, projectile);
+                removeProjectile(projectile);
             }
         }
 
-        Iterator<Map.Entry<String, Enemy>> enemyIterator = enemies.entrySet().iterator();
-        while (enemyIterator.hasNext()) {
-            Map.Entry<String, Enemy> entry = enemyIterator.next();
-            if (!entry.getValue().isAlive()) {
-                enemyIterator.remove();
-                removeNode(enemiesGroup, entry.getKey());
+        List<String> deadEnemyIds = new ArrayList<>();
+        for (Enemy enemy : actors(enemiesGroup, Enemy.class)) {
+            if (!enemy.isAlive()) {
+                deadEnemyIds.add(enemy.id());
+            }
+        }
+        for (String deadEnemyId : deadEnemyIds) {
+            ActorGroup deadGroup = actorGroups.get(deadEnemyId);
+            if (deadGroup != null
+                    && deadGroup.actor() instanceof Enemy deadEnemy
+                    && deadEnemy.type() == EnemyType.BOSS) {
+                killBossMinions(deadEnemy);
+            }
+            if (actorGroups.containsKey(deadEnemyId)) {
+                removeActor(deadEnemyId);
             }
         }
 
-        enemySpawner.tick(GameRules.FIXED_DELTA_SECONDS, players.values(), enemies.values(),
-                        bounds, projectileDefinitions)
-                .ifPresent(this::spawn);
+        enemySpawner.tick(
+                        GameRules.FIXED_DELTA_SECONDS,
+                        players,
+                        actors(enemiesGroup, Enemy.class),
+                        bounds,
+                        projectileDefinitions
+                )
+                .ifPresent(this::spawnWithMinions);
 
         return snapshot();
     }
 
     public synchronized boolean spawn(Enemy enemy) {
+        return spawn(enemy, false);
+    }
+
+    /**
+     * Spawns an enemy and, for a boss, attaches two regular enemies as minions
+     * to that boss's subtree.
+     */
+    public synchronized boolean spawnWithMinions(Enemy enemy) {
         Objects.requireNonNull(enemy);
-        if (enemies.containsKey(enemy.id())) {
+        return spawn(enemy, enemy.type() == EnemyType.BOSS);
+    }
+
+    private boolean spawn(Enemy enemy, boolean withMinions) {
+        Objects.requireNonNull(enemy);
+        if (actorGroups.containsKey(enemy.id())) {
             return false;
         }
-        enemies.put(enemy.id(), enemy);
-        WorldLeaf leaf = new WorldLeaf(enemy);
-        enemiesGroup.add(leaf);
-        leaf.accept(new DebugLogVisitor());
+        ActorGroup group = registerActor(enemy, enemiesGroup, withMinions);
+        new WorldLeaf(enemy).accept(new DebugLogVisitor());
+        if (withMinions) {
+            spawnBossMinions(enemy, group);
+        }
         return true;
     }
 
     public synchronized boolean despawn(String enemyId) {
         Objects.requireNonNull(enemyId);
-        Enemy removed = enemies.remove(enemyId);
-        if (removed == null) {
+        ActorGroup group = actorGroups.get(enemyId);
+        if (group == null || !(group.actor() instanceof Enemy)) {
             return false;
         }
-        removeNode(enemiesGroup, enemyId);
+        removeActor(enemyId);
         return true;
     }
 
@@ -240,6 +266,13 @@ public final class AuthoritativeGameWorld {
         String enemyId = "debug-" + nextDebugSpawnId++;
         executeCommand(new SpawnEnemyCommand(this,
                 EnemyFactory.create(type, enemyId, position, projectileDefinitions)));
+    }
+
+    public synchronized void spawnBoss(Position position) {
+        Objects.requireNonNull(position);
+        String bossId = "debug-boss-" + nextDebugSpawnId++;
+        executeCommand(new SpawnBossCommand(this,
+                EnemyFactory.create(EnemyType.BOSS, bossId, position, projectileDefinitions)));
     }
 
     public synchronized boolean undoLastCommand() {
@@ -272,8 +305,9 @@ public final class AuthoritativeGameWorld {
             return;
         }
         attack.forEach(projectile -> {
-            projectiles.put(projectile.id(), projectile);
-            projectilesGroup.add(new WorldLeaf(projectile));
+            ActorGroup owner = actorGroups.get(projectile.ownerId());
+            WorldGroup parent = owner == null ? orphanProjectiles : owner.projectiles();
+            parent.add(new WorldLeaf(projectile));
         });
         // A spread or radial attack is one event, regardless of its projectile count.
         Projectile first = attack.get(0);
@@ -283,9 +317,9 @@ public final class AuthoritativeGameWorld {
         combatEvents.add(new CombatEvent(kind, first.spriteId()));
     }
 
-    private Player nearestLivingPlayer(Enemy enemy) {
+    private Player nearestLivingPlayer(Enemy enemy, List<Player> players) {
         Position origin = enemy.center();
-        return players.values().stream()
+        return players.stream()
                 .filter(Player::isAlive)
                 .min(Comparator.comparingDouble(player -> squaredDistance(origin, player.center())))
                 .orElse(null);
@@ -304,9 +338,96 @@ public final class AuthoritativeGameWorld {
         return visitor.bestTarget();
     }
 
-    private void removeProjectile(Iterator<Projectile> iterator, Projectile projectile) {
-        iterator.remove();
-        removeNode(projectilesGroup, projectile.id());
+    private void removeProjectile(Projectile projectile) {
+        ActorGroup owner = actorGroups.get(projectile.ownerId());
+        WorldGroup parent = owner == null ? orphanProjectiles : owner.projectiles();
+        removeNode(parent, projectile.id());
+    }
+
+    private ActorGroup registerActor(WorldObject actor, WorldGroup parent, boolean withMinions) {
+        ActorGroup group = createActorGroup(actor, parent, withMinions);
+        parent.add(group.group());
+        actorGroups.put(actor.id(), group);
+        return group;
+    }
+
+    private ActorGroup createActorGroup(WorldObject actor, WorldGroup parent, boolean withMinions) {
+        WorldGroup group = new WorldGroup();
+        group.add(new WorldLeaf(actor));
+        WorldGroup projectileGroup = new WorldGroup();
+        group.add(projectileGroup);
+        WorldGroup minionGroup = withMinions ? new WorldGroup() : null;
+        if (minionGroup != null) {
+            group.add(minionGroup);
+        }
+        return new ActorGroup(actor, parent, group, projectileGroup, minionGroup);
+    }
+
+    private void spawnBossMinions(Enemy boss, ActorGroup bossGroup) {
+        WorldGroup minions = bossGroup.minions();
+        if (minions == null) {
+            return;
+        }
+        double minionSize = EnemyFactory.sizeOf(EnemyType.REGULAR);
+        for (int index = 1; index <= 2; index++) {
+            String minionId = boss.id() + "-minion-" + index;
+            if (actorGroups.containsKey(minionId)) {
+                continue;
+            }
+            Position spawnPosition = bounds.clamp(new Position(
+                    boss.position().x() + index * 40,
+                    boss.position().y() + 30
+            ), minionSize);
+            Enemy minion = EnemyFactory.create(
+                    EnemyType.REGULAR,
+                    minionId,
+                    spawnPosition,
+                    projectileDefinitions
+            );
+            registerActor(minion, minions, false);
+            new WorldLeaf(minion).accept(new DebugLogVisitor());
+        }
+    }
+
+    private void killBossMinions(Enemy boss) {
+        ActorGroup bossGroup = actorGroups.get(boss.id());
+        if (bossGroup == null || bossGroup.minions() == null) {
+            return;
+        }
+        GameIterator<WorldNode> iterator = bossGroup.minions().iterator();
+        while (iterator.hasNext()) {
+            WorldNode node = iterator.next();
+            if (node instanceof WorldLeaf leaf && leaf.object() instanceof Enemy minion && minion.isAlive()) {
+                minion.takeDamage(minion.currentHealth() + minion.stats().defense() + 1);
+            }
+        }
+    }
+
+    private boolean removeActor(String actorId) {
+        ActorGroup actor = actorGroups.get(actorId);
+        if (actor == null) {
+            return false;
+        }
+        List<String> actorIds = new ArrayList<>();
+        collectActorIds(actor.group(), actorIds);
+        for (String id : actorIds) {
+            actorGroups.remove(id);
+        }
+        actor.parent().remove(actor.group());
+        return true;
+    }
+
+    private void collectActorIds(WorldGroup group, List<String> actorIds) {
+        GameIterator<WorldNode> iterator = group.iterator();
+        while (iterator.hasNext()) {
+            WorldNode node = iterator.next();
+            if (node instanceof WorldLeaf leaf) {
+                WorldObject object = leaf.object();
+                if (!(object instanceof Projectile)) {
+                    actorIds.add(object.id());
+                }
+            }
+        }
     }
 
     private void removeNode(WorldGroup group, String id) {
@@ -347,9 +468,10 @@ public final class AuthoritativeGameWorld {
     }
 
     private int firstAvailableSpawnSlot() {
+        List<Player> players = actors(playersGroup, Player.class);
         for (int slot = 0; slot < SPAWN_POSITIONS.length; slot++) {
             int candidate = slot;
-            boolean occupied = players.values().stream()
+            boolean occupied = players.stream()
                     .anyMatch(player -> player.spawnSlot() == candidate);
             if (!occupied) {
                 return slot;
@@ -359,10 +481,39 @@ public final class AuthoritativeGameWorld {
     }
 
     private Player requirePlayer(String playerId) {
-        Player player = players.get(playerId);
+        Player player = findPlayer(playerId);
         if (player == null) {
             throw new IllegalArgumentException("Unknown player: " + playerId);
         }
         return player;
+    }
+
+    private Player findPlayer(String playerId) {
+        ActorGroup group = actorGroups.get(playerId);
+        if (group == null || !(group.actor() instanceof Player player)) {
+            return null;
+        }
+        return player;
+    }
+
+    private <T extends WorldObject> List<T> actors(WorldGroup group, Class<T> type) {
+        List<T> result = new ArrayList<>();
+        GameIterator<WorldNode> iterator = group.iterator();
+        while (iterator.hasNext()) {
+            WorldNode node = iterator.next();
+            if (node instanceof WorldLeaf leaf && type.isInstance(leaf.object())) {
+                result.add(type.cast(leaf.object()));
+            }
+        }
+        return result;
+    }
+
+    private record ActorGroup(
+            WorldObject actor,
+            WorldGroup parent,
+            WorldGroup group,
+            WorldGroup projectiles,
+            WorldGroup minions
+    ) {
     }
 }

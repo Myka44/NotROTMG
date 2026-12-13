@@ -1,6 +1,7 @@
 package com.notrotmg.server;
 
 import com.notrotmg.protocol.clienttoserver.ClientRequest;
+import com.notrotmg.protocol.clienttoserver.SpawnBossRequest;
 import com.notrotmg.protocol.clienttoserver.SpawnEnemyRequest;
 import com.notrotmg.protocol.clienttoserver.UndoRequest;
 import com.notrotmg.protocol.servertoclient.ServerMessage;
@@ -16,7 +17,7 @@ import java.util.function.LongSupplier;
 /** Allows at most one spawn and one undo command per player per cooldown period. */
 public final class RateLimitingCommandProxy implements ClientRequestProcessor {
     private static final Set<Class<? extends ClientRequest>> LIMITED_TYPES = Set.of(
-            SpawnEnemyRequest.class, UndoRequest.class
+            SpawnEnemyRequest.class, SpawnBossRequest.class, UndoRequest.class
     );
 
     private final ClientRequestHandler realSubject;

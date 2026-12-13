@@ -11,6 +11,7 @@ import com.notrotmg.protocol.clienttoserver.DropItemRequest;
 import com.notrotmg.protocol.clienttoserver.EquipItemRequest;
 import com.notrotmg.protocol.clienttoserver.JoinGameRequest;
 import com.notrotmg.protocol.clienttoserver.PlayerInput;
+import com.notrotmg.protocol.clienttoserver.SpawnBossRequest;
 import com.notrotmg.protocol.clienttoserver.SpawnEnemyRequest;
 import com.notrotmg.protocol.clienttoserver.UnequipItemRequest;
 import com.notrotmg.protocol.clienttoserver.UndoRequest;
@@ -102,6 +103,10 @@ public final class GameServer implements AutoCloseable {
                             EnemyType.REGULAR,
                             new Position(request.x(), request.y())
                     );
+                    return Optional.empty();
+                })
+                .register(SpawnBossRequest.class, (playerId, request) -> {
+                    world.spawnBoss(new Position(request.x(), request.y()));
                     return Optional.empty();
                 })
                 .register(UndoRequest.class, (playerId, command) -> {

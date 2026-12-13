@@ -35,7 +35,7 @@ public final class GameClientApplication extends Application implements GameClie
 
         Label instructions = new Label(
                 "Move: WASD / arrow keys     Shoot: hold left mouse button"
-                        + "     Spawn: Ctrl+E     Undo: Ctrl+Z"
+                        + "     Spawn enemy: Ctrl+E     Spawn boss: Ctrl+B     Undo: Ctrl+Z"
         );
         instructions.getStyleClass().add("instructions-label");
 
@@ -75,6 +75,10 @@ public final class GameClientApplication extends Application implements GameClie
                 } else if (event.isControlDown() && event.getCode() == KeyCode.E) {
                     Position target = keyboard.aimTarget(session.playerScreenPosition());
                     session.spawnEnemy(target.x(), target.y());
+                    event.consume();
+                } else if (event.isControlDown() && event.getCode() == KeyCode.B) {
+                    Position target = keyboard.aimTarget(session.playerScreenPosition());
+                    session.spawnBoss(target.x(), target.y());
                     event.consume();
                 }
             });
