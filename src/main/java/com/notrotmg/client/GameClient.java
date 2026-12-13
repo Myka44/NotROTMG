@@ -7,17 +7,17 @@ import com.notrotmg.protocol.servertoclient.ServerMessage;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.WebSocket;
-import java.util.List;
 import java.util.Objects;
+import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionStage;
-import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.ConcurrentLinkedQueue;
 
 /** Minimal WebSocket client used by the JavaFX application. */
 public final class GameClient implements AutoCloseable {
     private final URI serverUri;
     private final JacksonJsonCodec jsonCodec;
-    private final List<GameClientListener> listeners = new CopyOnWriteArrayList<>();
+    private final Queue<GameClientListener> listeners = new ConcurrentLinkedQueue<>();
     private final HttpClient httpClient = HttpClient.newHttpClient();
     private CompletableFuture<WebSocket> connection;
     private CompletableFuture<?> sendTail = CompletableFuture.completedFuture(null);

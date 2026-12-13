@@ -23,7 +23,7 @@ public final class SpawnEnemyCommand implements GameCommand {
         if (spawned) {
             return;
         }
-        if (!world.spawn(enemy)) {
+        if (!world.spawnWithMinions(enemy)) {
             throw new IllegalStateException("Enemy already present in world: " + enemy.id());
         }
         spawned = true;

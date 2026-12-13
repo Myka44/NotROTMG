@@ -13,6 +13,7 @@ import com.fasterxml.jackson.annotation.JsonTypeInfo;
         @JsonSubTypes.Type(value = UnequipItemRequest.class, name = "unequip-item"),
         @JsonSubTypes.Type(value = DropItemRequest.class, name = "drop-item"),
         @JsonSubTypes.Type(value = SpawnEnemyRequest.class, name = "spawn-enemy"),
+        @JsonSubTypes.Type(value = SpawnBossRequest.class, name = "spawn-boss"),
         @JsonSubTypes.Type(value = UndoRequest.class, name = "undo")
 })
 public interface ClientRequest {
