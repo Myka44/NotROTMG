@@ -25,7 +25,10 @@ public abstract class Entity implements WorldObject {
     }
 
     public void setId(String id) {
-        this.id = Objects.requireNonNull(id);
+        if (id == null || id.isBlank()) {
+            throw new IllegalArgumentException("Entity ID cannot be blank");
+        }
+        this.id = id;
     }
 
     public Position position() {

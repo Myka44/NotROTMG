@@ -1,6 +1,7 @@
 package com.notrotmg.server;
 
 import com.notrotmg.common.json.JacksonJsonCodec;
+import com.notrotmg.common.logging.GameLogger;
 import com.notrotmg.domain.GameRules;
 import com.notrotmg.domain.Position;
 import com.notrotmg.domain.enemy.EnemyType;
@@ -30,6 +31,7 @@ import java.util.Optional;
 
 /** Javalin transport adapter for the authoritative game world. */
 public final class GameServer implements AutoCloseable {
+    private static final GameLogger LOGGER = GameLogger.getInstance();
     private final String host;
     private final int port;
     private final JacksonJsonCodec jsonCodec;
@@ -49,7 +51,7 @@ public final class GameServer implements AutoCloseable {
                 new ClientRegistry(GameProtocol.MAX_PLAYERS),
                 new GameLoop(
                         GameRules.TICKS_PER_SECOND,
-                        error -> System.err.println("Game-loop error: " + error.getMessage())
+                        error -> LOGGER.log("Game-loop error: " + error.getMessage())
                 )
         );
     }
@@ -147,8 +149,14 @@ public final class GameServer implements AutoCloseable {
         });
         application.start();
         gameLoop.start(this::tick);
+        Thread commandLine = new Thread(
+            new ServerCommandLine(world, System.in, System.out),
+            "server-command-line"
+        );
+        commandLine.setDaemon(true);
+        commandLine.start();
 
-        System.out.println(
+        LOGGER.log(
                 "Game server listening on ws://" + host + ":" + application.port()
                         + GameProtocol.WEBSOCKET_PATH
         );
@@ -156,7 +164,7 @@ public final class GameServer implements AutoCloseable {
 
     private void onConnect(WsContext connection) {
         clients.register(connection).ifPresentOrElse(registration -> {
-            System.out.println(
+            LOGGER.log(
                     registration.playerId() + " connected ("
                             + registration.connectedClients() + "/" + GameProtocol.MAX_PLAYERS + ")"
             );
@@ -171,7 +179,7 @@ public final class GameServer implements AutoCloseable {
                 clientRequestProcessor.handle(playerId, command)
                         .ifPresent(response -> sendMessage(connection, response));
             } catch (RuntimeException exception) {
-                System.err.println("Rejected client message: " + exception.getMessage());
+                LOGGER.log("Rejected client message: " + exception.getMessage());
             }
         });
     }
@@ -182,14 +190,14 @@ public final class GameServer implements AutoCloseable {
 
     private void onError(WsErrorContext connection) {
         removeClient(connection);
-        System.err.println("WebSocket error: " + connection.error().getMessage());
+        LOGGER.log("WebSocket error: " + connection.error().getMessage());
     }
 
     private void removeClient(WsContext connection) {
         clients.unregister(connection).ifPresent(playerId -> {
             world.removePlayer(playerId);
             publishCurrentSnapshot(true);
-            System.out.println(
+            LOGGER.log(
                     playerId + " disconnected (" + clients.size() + "/" + GameProtocol.MAX_PLAYERS + ")"
             );
         });
@@ -222,7 +230,7 @@ public final class GameServer implements AutoCloseable {
                 );
                 connection.send(jsonCodec.encode(clientSnapshot));
             } catch (RuntimeException exception) {
-                System.err.println("Could not publish snapshot: " + exception.getMessage());
+                LOGGER.log("Could not publish snapshot: " + exception.getMessage());
             }
         }
         lastPublishedSnapshot = snapshot;
@@ -232,7 +240,7 @@ public final class GameServer implements AutoCloseable {
         try {
             connection.send(jsonCodec.encode(message));
         } catch (RuntimeException exception) {
-            System.err.println("Could not send server message: " + exception.getMessage());
+            LOGGER.log("Could not send server message: " + exception.getMessage());
         }
     }
 

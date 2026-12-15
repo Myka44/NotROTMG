@@ -27,8 +27,12 @@ import com.notrotmg.domain.enemy.Enemy;
 import com.notrotmg.domain.enemy.EnemyFactory;
 import com.notrotmg.domain.enemy.EnemyType;
 import com.notrotmg.domain.item.ArcherItemFactory;
+import com.notrotmg.domain.item.Armor;
 import com.notrotmg.domain.item.CharacterItemFactory;
 import com.notrotmg.domain.item.EquipmentSlot;
+import com.notrotmg.domain.item.Item;
+import com.notrotmg.domain.item.ItemType;
+import com.notrotmg.domain.item.Potion;
 import com.notrotmg.domain.item.WarriorItemFactory;
 import com.notrotmg.domain.item.WizardItemFactory;
 import com.notrotmg.domain.projectile.Projectile;
@@ -127,6 +131,29 @@ public final class AuthoritativeGameWorld {
         if (player != null) {
             player.movementDirection(new Vector2(input.horizontal(), input.vertical()));
         }
+    }
+
+    public synchronized boolean teleportPlayer(String playerId, Position position) {
+        Objects.requireNonNull(position);
+        if (!Double.isFinite(position.x()) || !Double.isFinite(position.y())) {
+            throw new IllegalArgumentException("Teleport coordinates must be finite");
+        }
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+        player.movementDirection(Vector2.ZERO);
+        player.setPosition(bounds.clamp(position, player.size()));
+        return true;
+    }
+
+    public synchronized boolean setPlayerInvincible(String playerId, boolean invincible) {
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+        player.invincible(invincible);
+        return true;
     }
 
     public synchronized void acceptAttackInput(String playerId, AttackInput input) {
@@ -515,5 +542,56 @@ public final class AuthoritativeGameWorld {
             WorldGroup projectiles,
             WorldGroup minions
     ) {
+    }
+
+    public synchronized boolean giveItem(String playerId, String itemName) {
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+
+        ItemType itemType;
+        try {
+            itemType = ItemType.valueOf(itemName.toUpperCase());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalArgumentException("Unknown item: " + itemName);
+        }
+
+        Item item = switch (itemType) {
+            case SWORD -> new WarriorItemFactory(projectileDefinitions).createWeapon();
+            case STAFF -> new WizardItemFactory(projectileDefinitions).createWeapon();
+            case BOW -> new ArcherItemFactory(projectileDefinitions).createWeapon();
+            case ROBE -> new WizardItemFactory(projectileDefinitions).createArmor();
+            case LEATHER_ARMOR -> new ArcherItemFactory(projectileDefinitions).createArmor();
+            case HEAVY_ARMOR -> new WarriorItemFactory(projectileDefinitions).createArmor();
+            case HELMET -> new Armor("Iron Helmet", ItemType.HELMET, EquipmentSlot.ABILITY, 6);
+            case RING -> itemFactoryFor(player.characterClass()).createRing();
+            case SPELL -> itemFactoryFor(player.characterClass()).createAbility();
+            case POTION -> new Potion("Health Potion", 25, 0);
+        };
+
+        player.addItem(item);
+        inventorySnapshot(playerId);
+        return true;
+    }
+
+    public synchronized boolean setPlayerName(String playerId, String newPlayerId) {
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+        if (newPlayerId == null || newPlayerId.isBlank()) {
+            throw new IllegalArgumentException("Player name cannot be blank");
+        }
+        if (!newPlayerId.equals(playerId) && actorGroups.containsKey(newPlayerId)) {
+            throw new IllegalArgumentException("Player name already in use: " + newPlayerId);
+        }
+
+        player.setId(newPlayerId);
+        if (!newPlayerId.equals(playerId)) {
+            ActorGroup group = actorGroups.remove(playerId);
+            actorGroups.put(newPlayerId, group);
+        }
+        return true;
     }
 }
