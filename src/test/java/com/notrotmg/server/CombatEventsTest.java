@@ -7,6 +7,7 @@ import com.notrotmg.domain.enemy.RegularEnemy;
 import com.notrotmg.protocol.clienttoserver.AttackInput;
 import com.notrotmg.protocol.servertoclient.CombatEvent;
 import com.notrotmg.protocol.servertoclient.GameSnapshot;
+import com.notrotmg.domain.item.ItemType;
 import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
@@ -81,6 +82,42 @@ class CombatEventsTest {
         world.tick();
 
         assertTrue(world.drainCombatEvents().isEmpty());
+    }
+
+    @Test
+    void killingAnEnemyQueuesAPrivateInventoryUpdate() {
+        AuthoritativeGameWorld world = emptyWorld();
+        world.addPlayer("player-1", CharacterClass.WARRIOR);
+        RegularEnemy enemy = new RegularEnemy("target", new Position(110, 64));
+        world.spawn(enemy);
+        world.acceptAttackInput("player-1", new AttackInput(124, 78, true));
+
+        for (int tick = 0; tick < 30 && enemy.isAlive(); tick++) {
+            world.tick();
+        }
+
+        assertEquals(List.of("player-1"), world.drainInventoryUpdatePlayerIds());
+        assertTrue(world.inventorySnapshot("player-1").orElseThrow().inventorySlots().stream()
+                .filter(slot -> slot.item() != null)
+                .anyMatch(slot -> slot.item().itemType() == ItemType.RING));
+    }
+
+    @Test
+    void killingEnemyQueuesRingInventoryUpdateForKiller() {
+        AuthoritativeGameWorld world = emptyWorld();
+        world.addPlayer("player-1", CharacterClass.WARRIOR);
+        RegularEnemy enemy = new RegularEnemy("target", new Position(110, 64));
+        world.spawn(enemy);
+        world.acceptAttackInput("player-1", new AttackInput(124, 78, true));
+
+        for (int tick = 0; tick < 30 && enemy.isAlive(); tick++) {
+            world.tick();
+        }
+
+        assertEquals(List.of("player-1"), world.drainInventoryUpdatePlayerIds());
+        assertTrue(world.inventorySnapshot("player-1").orElseThrow().inventorySlots().stream()
+                .filter(slot -> slot.item() != null)
+                .anyMatch(slot -> slot.item().itemType() == ItemType.RING));
     }
 
     private AuthoritativeGameWorld emptyWorld() {

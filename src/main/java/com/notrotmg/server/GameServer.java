@@ -212,6 +212,15 @@ public final class GameServer implements AutoCloseable {
                 sendMessage(connection, events);
             }
         }
+        for (String playerId : world.drainInventoryUpdatePlayerIds()) {
+            world.inventorySnapshot(playerId).ifPresent(inventorySnapshot -> {
+                for (WsContext connection : clients.connections()) {
+                    if (playerId.equals(clients.playerId(connection).orElse(null))) {
+                        sendMessage(connection, inventorySnapshot);
+                    }
+                }
+            });
+        }
     }
 
     private void publishCurrentSnapshot(boolean force) {
