@@ -93,6 +93,28 @@ public final class Inventory {
                 : Optional.empty();
     }
 
+    public int capacity() {
+        return itemSlots.size();
+    }
+
+    public boolean isFull() {
+        return itemSlots.stream().allMatch(slot -> !slot.isEmpty());
+    }
+
+    public Optional<Item> storeAt(int index, Item item) {
+        Objects.requireNonNull(item);
+        ItemSlot slot = slotAt(index);
+        if (!slot.isEmpty()) {
+            return Optional.empty();
+        }
+        slot.store(item);
+        return Optional.of(item);
+    }
+
+    public Optional<Item> retrieve(int index) {
+        return takeFromSlot(index);
+    }
+
     private ItemSlot slotAt(int index) {
         if (index < 0 || index >= itemSlots.size()) {
             throw new IndexOutOfBoundsException("Inventory slot index: " + index);

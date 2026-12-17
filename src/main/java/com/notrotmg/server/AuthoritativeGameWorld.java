@@ -4,10 +4,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ThreadLocalRandom;
 
 import com.notrotmg.common.logging.GameLogger;
@@ -31,6 +33,11 @@ import com.notrotmg.domain.item.CharacterItemFactory;
 import com.notrotmg.domain.item.EquipmentSlot;
 import com.notrotmg.domain.item.WarriorItemFactory;
 import com.notrotmg.domain.item.WizardItemFactory;
+import com.notrotmg.domain.item.mediator.ConcreteInventoryMediator;
+import com.notrotmg.domain.item.mediator.EnemyInventoryColleague;
+import com.notrotmg.domain.item.mediator.PlayerInventoryColleague;
+import com.notrotmg.domain.item.mediator.InventoryMediator;
+import com.notrotmg.domain.item.mediator.InventoryColleague;
 import com.notrotmg.domain.projectile.Projectile;
 import com.notrotmg.domain.projectile.ProjectileDefinitionFactory;
 import com.notrotmg.domain.projectile.ProjectileSide;
@@ -70,6 +77,13 @@ public final class AuthoritativeGameWorld {
     private final GameLogger logger = GameLogger.getInstance();
     private long nextDebugSpawnId = 1;
 
+    private final InventoryMediator inventoryMediator = new ConcreteInventoryMediator();
+
+    private final Map<String, String> enemyKillerIds = new LinkedHashMap<>();
+    private final Set<String> inventoryUpdatePlayerIds = new LinkedHashSet<>();
+
+    private final Map<String, InventoryColleague> inventoryColleagues = new LinkedHashMap<>();
+
     public AuthoritativeGameWorld() {
         this(new SnapshotMapper());
     }
@@ -108,7 +122,7 @@ public final class AuthoritativeGameWorld {
     List<CharacterClass> classes = new ArrayList<>(List.of(
         CharacterClass.WARRIOR,
         CharacterClass.ARCHER,
-        CharacterClass.WIZARD
+        CharacterClass. WIZARD
     ));
 
     Collections.shuffle(classes, ThreadLocalRandom.current());
@@ -129,6 +143,29 @@ public final class AuthoritativeGameWorld {
         }
     }
 
+    public synchronized boolean teleportPlayer(String playerId, Position position) {
+        Objects.requireNonNull(position);
+        if (!Double.isFinite(position.x()) || !Double.isFinite(position.y())) {
+            throw new IllegalArgumentException("Teleport coordinates must be finite");
+        }
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+        player.movementDirection(Vector2.ZERO);
+        player.setPosition(bounds.clamp(position, player.size()));
+        return true;
+    }
+
+    public synchronized boolean setPlayerInvincible(String playerId, boolean invincible) {
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+        player.invincible(invincible);
+        return true;
+    }
+
     public synchronized void acceptAttackInput(String playerId, AttackInput input) {
         Player player = findPlayer(playerId);
         if (player != null) {
@@ -137,15 +174,15 @@ public final class AuthoritativeGameWorld {
     }
 
     public synchronized void equipItem(String playerId, int inventorySlot) {
-        requirePlayer(playerId).equipFromInventorySlot(inventorySlot);
+        inventoryMediator.equip(playerId, inventorySlot);
     }
 
     public synchronized boolean unequipItem(String playerId, EquipmentSlot equipmentSlot) {
-        return requirePlayer(playerId).unequip(equipmentSlot);
+        return inventoryMediator.unequip(playerId, equipmentSlot);
     }
 
     public synchronized boolean dropItem(String playerId, int inventorySlot) {
-        return requirePlayer(playerId).dropFromInventorySlot(inventorySlot);
+        return inventoryMediator.drop(playerId, inventorySlot);
     }
 
     public synchronized Optional<InventorySnapshot> inventorySnapshot(String playerId) {
@@ -184,6 +221,11 @@ public final class AuthoritativeGameWorld {
                             : CombatEvent.Kind.ENEMY_HIT;
                     combatEvents.add(new CombatEvent(kind, ""));
                 }
+                if (target instanceof Enemy enemy
+                        && !enemy.isAlive()
+                        && projectile.side() == ProjectileSide.PLAYER) {
+                    enemyKillerIds.put(enemy.id(), projectile.ownerId());
+                }
                 removeProjectile(projectile);
             } else if (projectile.isExpired() || isOutsideWorld(projectile)) {
                 removeProjectile(projectile);
@@ -198,10 +240,19 @@ public final class AuthoritativeGameWorld {
         }
         for (String deadEnemyId : deadEnemyIds) {
             ActorGroup deadGroup = actorGroups.get(deadEnemyId);
-            if (deadGroup != null
-                    && deadGroup.actor() instanceof Enemy deadEnemy
-                    && deadEnemy.type() == EnemyType.BOSS) {
-                killBossMinions(deadEnemy);
+            if (deadGroup != null && deadGroup.actor() instanceof Enemy deadEnemy) {
+                String killerId = enemyKillerIds.remove(deadEnemy.id());
+                Player killer = killerId == null ? null : findPlayer(killerId);
+                if (killer != null) {
+                    InventoryColleague colleague = inventoryColleagues.get(deadEnemy.id());
+                    if (colleague instanceof EnemyInventoryColleague enemyColleague
+                            && enemyColleague.notifyDefeated(killer.id())) {
+                        inventoryUpdatePlayerIds.add(killer.id());
+                    }
+                }
+                if (deadEnemy.type() == EnemyType.BOSS) {
+                    killBossMinions(deadEnemy);
+                }
             }
             if (actorGroups.containsKey(deadEnemyId)) {
                 removeActor(deadEnemyId);
@@ -300,6 +351,12 @@ public final class AuthoritativeGameWorld {
         return events;
     }
 
+    public synchronized List<String> drainInventoryUpdatePlayerIds() {
+        List<String> playerIds = List.copyOf(inventoryUpdatePlayerIds);
+        inventoryUpdatePlayerIds.clear();
+        return playerIds;
+    }
+
     private void addAttack(List<Projectile> attack) {
         if (attack.isEmpty()) {
             return;
@@ -348,6 +405,15 @@ public final class AuthoritativeGameWorld {
         ActorGroup group = createActorGroup(actor, parent, withMinions);
         parent.add(group.group());
         actorGroups.put(actor.id(), group);
+        if (actor instanceof Player player) {
+            InventoryColleague colleague = new PlayerInventoryColleague(player);
+            inventoryMediator.addColleague(colleague);
+            inventoryColleagues.put(actor.id(), colleague);
+        } else if (actor instanceof Enemy enemy) {
+            InventoryColleague colleague = new EnemyInventoryColleague(enemy);
+            inventoryMediator.addColleague(colleague);
+            inventoryColleagues.put(actor.id(), colleague);
+        }
         return group;
     }
 
@@ -408,6 +474,8 @@ public final class AuthoritativeGameWorld {
         if (actor == null) {
             return false;
         }
+        enemyKillerIds.remove(actorId);
+        inventoryColleagues.remove(actorId);
         List<String> actorIds = new ArrayList<>();
         collectActorIds(actor.group(), actorIds);
         for (String id : actorIds) {
@@ -515,5 +583,30 @@ public final class AuthoritativeGameWorld {
             WorldGroup projectiles,
             WorldGroup minions
     ) {
+    }
+
+    public synchronized boolean setPlayerName(String playerId, String newPlayerId) {
+        Player player = findPlayer(playerId);
+        if (player == null) {
+            return false;
+        }
+        if (newPlayerId == null || newPlayerId.isBlank()) {
+            throw new IllegalArgumentException("Player name cannot be blank");
+        }
+        if (!newPlayerId.equals(playerId) && actorGroups.containsKey(newPlayerId)) {
+            throw new IllegalArgumentException("Player name already in use: " + newPlayerId);
+        }
+        if (newPlayerId.equals(playerId)) {
+            return true;
+        }
+        player.setId(newPlayerId);
+        inventoryMediator.renameColleague(playerId, newPlayerId);
+        ActorGroup group = actorGroups.remove(playerId);
+        actorGroups.put(newPlayerId, group);
+        InventoryColleague colleague = inventoryColleagues.remove(playerId);
+        if (colleague != null) {
+            inventoryColleagues.put(newPlayerId, colleague);
+        }
+        return true;
     }
 }

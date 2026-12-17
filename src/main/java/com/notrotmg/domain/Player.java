@@ -21,6 +21,7 @@ public final class Player extends Entity implements Movable {
     private Position attackTarget;
     private boolean firing;
     private double remainingAttackCooldown;
+    private boolean invincible;
     private int level = 1;
     private long experience;
 
@@ -42,6 +43,20 @@ public final class Player extends Entity implements Movable {
     public void attackInput(Position target, boolean firing) {
         attackTarget = Objects.requireNonNull(target);
         this.firing = firing;
+    }
+
+    public void invincible(boolean invincible) {
+        this.invincible = invincible;
+    }
+
+    @Override
+    public void takeDamage(double damage) {
+        if (!Double.isFinite(damage) || damage < 0) {
+            throw new IllegalArgumentException("Damage must be finite and non-negative");
+        }
+        if (!invincible) {
+            super.takeDamage(damage);
+        }
     }
 
     public List<Projectile> updateAttack(double deltaSeconds) {
