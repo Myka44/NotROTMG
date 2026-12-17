@@ -544,37 +544,6 @@ public final class AuthoritativeGameWorld {
     ) {
     }
 
-    public synchronized boolean giveItem(String playerId, String itemName) {
-        Player player = findPlayer(playerId);
-        if (player == null) {
-            return false;
-        }
-
-        ItemType itemType;
-        try {
-            itemType = ItemType.valueOf(itemName.toUpperCase());
-        } catch (IllegalArgumentException exception) {
-            throw new IllegalArgumentException("Unknown item: " + itemName);
-        }
-
-        Item item = switch (itemType) {
-            case SWORD -> new WarriorItemFactory(projectileDefinitions).createWeapon();
-            case STAFF -> new WizardItemFactory(projectileDefinitions).createWeapon();
-            case BOW -> new ArcherItemFactory(projectileDefinitions).createWeapon();
-            case ROBE -> new WizardItemFactory(projectileDefinitions).createArmor();
-            case LEATHER_ARMOR -> new ArcherItemFactory(projectileDefinitions).createArmor();
-            case HEAVY_ARMOR -> new WarriorItemFactory(projectileDefinitions).createArmor();
-            case HELMET -> new Armor("Iron Helmet", ItemType.HELMET, EquipmentSlot.ABILITY, 6);
-            case RING -> itemFactoryFor(player.characterClass()).createRing();
-            case SPELL -> itemFactoryFor(player.characterClass()).createAbility();
-            case POTION -> new Potion("Health Potion", 25, 0);
-        };
-
-        player.addItem(item);
-        inventorySnapshot(playerId);
-        return true;
-    }
-
     public synchronized boolean setPlayerName(String playerId, String newPlayerId) {
         Player player = findPlayer(playerId);
         if (player == null) {
